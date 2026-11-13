@@ -1,16 +1,34 @@
-"""Test the async_get_lg_device helper (device_registry.async_get_device deprecation, #992)."""
+"""Tests for integration setup and device-registry compatibility."""
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from datetime import timedelta
+from unittest.mock import AsyncMock, patch
 
+import pytest
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_CLIENT_ID, CONF_REGION, CONF_TOKEN, Platform
 from homeassistant.helpers import device_registry as dr
+from homeassistant.util import dt as dt_util
 
-from custom_components.smartthinq_sensors import async_get_lg_device
-from custom_components.smartthinq_sensors.const import DOMAIN
+from custom_components.smartthinq_sensors import AUTH_RETRY, async_get_lg_device
+from custom_components.smartthinq_sensors.const import (
+    CONF_LANGUAGE,
+    CONF_SCAN_INTERVAL,
+    CONF_USE_API_V2,
+    DOMAIN,
+)
+from custom_components.smartthinq_sensors.wideq.core_exceptions import (
+    InvalidCredentialError,
+    UseOfficialAPIError,
+)
 
 
 async def test_async_get_lg_device_finds_registered_device(hass):
-    """A device registered under this integration's domain is found by its
-    LG device id, scoped to the config entry that owns it."""
+    """Find a registered device by its LG id, scoped to its config entry."""
     entry = MockConfigEntry(domain=DOMAIN)
     entry.add_to_hass(hass)
 
@@ -40,17 +58,7 @@ async def test_async_get_lg_device_returns_none_for_unknown_device(hass):
 
 
 def test_async_get_lg_device_scoped_to_config_entry_via_new_api():
-    """The new async_get_device_by_identifier() call is scoped to one config
-    entry -- pass through whatever it returns rather than second-guessing
-    it, since the scoping is its job, not async_get_lg_device()'s.
-
-    This cannot be demonstrated against the fallback path: verified by
-    actually calling it in test_async_get_lg_device_scoped_to_config_entry_
-    fallback_does_not_scope below, the deprecated async_get_device() looks
-    up by identifier alone and does not take a config entry into account at
-    all -- that lack of scoping is precisely the bug class #992 is about,
-    and precisely what the new API exists to fix once it's available.
-    """
+    """Pass through the new API's config-entry-scoped result."""
 
     class _FakeRegistryWithNewApi:
         def async_get_device_by_identifier(self, identifier, config_entry_id):
@@ -67,14 +75,7 @@ def test_async_get_lg_device_scoped_to_config_entry_via_new_api():
 async def test_async_get_lg_device_scoped_to_config_entry_fallback_does_not_scope(
     hass,
 ):
-    """Document the known limitation of the fallback path itself, rather
-    than assert something async_get_lg_device() cannot control: on HA
-    versions before 2026.8.0, async_get_device() matches by identifier
-    only, so a device registered under one config entry is also returned
-    when a *different* entry_id is passed. This is the exact problem the
-    migration announced in HA's 2026-07-21 blog post exists to fix; it can
-    only be fixed once a version with the new method is actually running.
-    """
+    """Document that the deprecated fallback looks up by identifier alone."""
     entry_a = MockConfigEntry(domain=DOMAIN)
     entry_a.add_to_hass(hass)
     entry_b = MockConfigEntry(domain=DOMAIN)
@@ -92,25 +93,13 @@ async def test_async_get_lg_device_scoped_to_config_entry_fallback_does_not_scop
 
     assert found_on_a is not None
     if hasattr(type(device_registry), "async_get_device_by_identifier"):
-        # Running on HA 2026.8.0+: the new API does scope correctly.
         assert found_on_b is None
     else:
-        # Pre-2026.8.0: known, accepted limitation of the fallback.
         assert found_on_b is found_on_a
 
 
 def test_async_get_lg_device_falls_back_without_new_api(hass, monkeypatch):
-    """If the running HA core lacks async_get_device_by_identifier (this
-    integration's floor is 2025.7.0; the new method was added in 2026.8.0),
-    fall back to the deprecated async_get_device() rather than raising
-    AttributeError.
-
-    The test environment pinned in requirements_test.txt (HA 2025.7.4) does
-    not have the new method at all, so this exercises the fallback whether
-    or not the explicit delattr below finds anything to remove -- it is
-    there so the test keeps meaning the same thing if this pin is ever
-    bumped past 2026.8.0.
-    """
+    """Use deprecated async_get_device when the new API is unavailable."""
     entry = MockConfigEntry(domain=DOMAIN)
     entry.add_to_hass(hass)
 
@@ -132,13 +121,7 @@ def test_async_get_lg_device_falls_back_without_new_api(hass, monkeypatch):
 
 
 def test_async_get_lg_device_uses_new_api_when_available(monkeypatch):
-    """When the running HA core does have async_get_device_by_identifier
-    (2026.8.0+), use it directly -- with the exact (identifier, entry_id)
-    signature it defines -- instead of the deprecated async_get_device().
-
-    The pinned test environment predates the new method, so it is added
-    here as a stand-in rather than relying on a real one being present.
-    """
+    """Prefer async_get_device_by_identifier when the registry supports it."""
     calls = []
 
     class _FakeRegistryWithNewApi:
@@ -158,3 +141,111 @@ def test_async_get_lg_device_uses_new_api_when_available(monkeypatch):
 
     assert result == "sentinel-device"
     assert calls == [((DOMAIN, "some-device-id"), "some-entry-id")]
+
+
+@pytest.fixture
+def entry(hass):
+    """Create an entry without contacting LG."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_REGION: "US",
+            CONF_LANGUAGE: "en-US",
+            CONF_USE_API_V2: True,
+            CONF_TOKEN: "test-token",
+            CONF_CLIENT_ID: "test-client",
+        },
+        options={CONF_SCAN_INTERVAL: 120},
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+@pytest.mark.parametrize(
+    "failure", ["client", "client_repeated", "auth", "devices", "empty_discovery"]
+)
+async def test_setup_retry_then_recovery(hass, entry, failure, freezer):
+    """Retry through HA, set up the real number platform once, and unload it."""
+    client = AsyncMock()
+    client.has_devices = True
+    create = AsyncMock(return_value=client)
+    discover = AsyncMock(return_value=({}, {}, {}))
+    if failure == "client_repeated":
+        create.side_effect = [
+            UseOfficialAPIError("temporary rejection"),
+            UseOfficialAPIError("still unavailable"),
+            client,
+        ]
+    elif failure == "client":
+        create.side_effect = [UseOfficialAPIError("temporary rejection"), client]
+    elif failure == "auth":
+        create.side_effect = [InvalidCredentialError("temporary rejection"), client]
+    elif failure == "devices":
+        discover.side_effect = [
+            UseOfficialAPIError("temporary rejection"),
+            ({}, {}, {}),
+        ]
+    else:
+        discover.side_effect = [({}, {}, None), ({}, {}, {})]
+
+    with (
+        patch(
+            "custom_components.smartthinq_sensors.LGEAuthentication.create_client_from_token",
+            create,
+        ),
+        patch("custom_components.smartthinq_sensors.lge_devices_setup", discover),
+        patch(
+            "custom_components.smartthinq_sensors.SMARTTHINQ_PLATFORMS",
+            [Platform.NUMBER],
+        ),
+    ):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert entry.state is ConfigEntryState.SETUP_RETRY
+        assert hass.states.get("number.scan_interval") is None
+        if failure in ("devices", "empty_discovery"):
+            client.close.assert_awaited_once()
+        else:
+            client.close.assert_not_awaited()
+
+        if failure == "client_repeated":
+            freezer.tick(timedelta(seconds=60))
+            async_fire_time_changed(hass, dt_util.utcnow())
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert entry.state is ConfigEntryState.SETUP_RETRY
+            assert hass.states.get("number.scan_interval") is None
+
+        freezer.tick(timedelta(seconds=60))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert entry.state is ConfigEntryState.LOADED
+        state = hass.states.get("number.scan_interval")
+        assert state is not None
+        assert float(state.state) == 120
+        assert AUTH_RETRY not in hass.data[DOMAIN]
+        assert create.await_count == (3 if failure == "client_repeated" else 2)
+
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        state = hass.states.get("number.scan_interval")
+        assert state is not None
+        assert state.state == "unavailable"
+        assert state.attributes["restored"]
+        assert client.close.await_count == (
+            2 if failure in ("devices", "empty_discovery") else 1
+        )
+
+
+async def test_unload_cancels_setup_retry(hass, entry):
+    """Unloading an entry waiting for LG cancels Home Assistant's retry."""
+    create = AsyncMock(side_effect=UseOfficialAPIError("temporary rejection"))
+    with patch(
+        "custom_components.smartthinq_sensors.LGEAuthentication.create_client_from_token",
+        create,
+    ):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        assert entry.state is ConfigEntryState.SETUP_RETRY
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=10))
+        await hass.async_block_till_done(wait_background_tasks=True)
+        create.assert_awaited_once()
