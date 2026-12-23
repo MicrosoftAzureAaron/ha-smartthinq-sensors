@@ -20,6 +20,26 @@
 
 A HomeAssistant custom integration to monitor and control LG devices using ThinQ API based on [WideQ project][wideq].
 
+## Fork snapshot scope
+
+Version **0.43.1** reviews the **44 upstream PRs open on 2026-12-23**:
+19 integrated, four covered by selected alternatives, and 21 deferred.
+The [per-PR review record](UPSTREAM_PR_REVIEW.json) pins reviewed head commits
+and explains every decision. Integration sometimes means a scoped adaptation;
+it does not mean every upstream patch was merged verbatim.
+
+Included changes cover login/setup recovery, current HA API compatibility,
+temperature conversion, translations, washer telemetry and chime controls,
+washer wake-up/remote-start options, refrigerator Sabbath mode, and AC
+fan/bell controls. New controls remain dependent on appliance-model support.
+Large experimental API/MQTT rewrites and insufficiently validated device
+changes were deliberately deferred.
+
+CI runs the behavioral suite against the project's pinned HA 2025.7.4 test
+environment, imports all platforms on HA 2026.12.3, and runs formatting,
+Hassfest, and HACS checks. These are not live-appliance tests and do not
+guarantee every feature on HA 2026.12.3 or on every LG model.
+
 Supported devices are:
 
 - Air Conditioner
@@ -57,7 +77,55 @@ You can install this component in two ways: via [HACS](https://github.com/hacs/i
 
 ### Option A: Installing via HACS
 
-If you have HACS, just go in the Integration Tab and search the "SmartThinQ LGE Sensors" component and install it.
+This fork is a **custom repository**, not the default HACS listing.
+
+1. In HACS, open the top-right menu and select **Custom repositories**.
+2. Add `https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors`
+   with type **Integration**.
+3. Open **SmartThinQ LGE Sensors - Personal Snapshot**. Verify that the
+   repository owner is **MicrosoftAzureAaron**, then download a published release.
+4. Restart Home Assistant.
+
+See the [official HACS custom-repository instructions](https://www.hacs.xyz/docs/faq/custom_repositories/).
+Do not install both this fork and upstream over the same component directory.
+
+#### Switching an existing installation from upstream
+
+The integration domain remains `smartthinq_sensors`. This is a replacement of
+the integration's code, not a second integration or an appliance re-pairing.
+
+1. Make a full Home Assistant backup and a private copy of the current
+   `custom_components/smartthinq_sensors` directory. Record the installed
+   version and disable automatic updates while switching.
+2. In **HACS only**, find the downloaded `ollo69/ha-smartthinq-sensors`
+   repository and select **Remove**. HACS removes its downloaded files but
+   does not remove the integration's stored configuration.
+   **Do not remove SmartThinQ from Settings > Devices & services**, delete its
+   devices/entities, or edit `.storage`.
+3. **Before restarting Home Assistant**, add this fork as a custom repository
+   using the instructions above and download its release. The fork must be
+   installed in the same `custom_components/smartthinq_sensors` directory.
+   If HACS reports a duplicate repository/component, finish removing the old
+   HACS download first; do not rename the integration domain to work around it.
+4. Confirm the downloaded repository owner and release version, then restart
+   Home Assistant once. Do not select **Add integration** again: the existing
+   configuration should load with the replacement code.
+5. Check the existing appliance devices, entity IDs, areas, and automations,
+   and review logs for authentication or setup errors. Allow the normal polling
+   interval for status updates; do not increase polling to force a quick test.
+
+Entity and device identifiers are intentionally preserved, but back up first:
+automated tests cannot guarantee behavior for every appliance model or LG
+cloud-account state. No live appliance-control test is performed by CI.
+
+**Rollback:** remove the fork's download in HACS, download your recorded upstream
+version from `ollo69/ha-smartthinq-sensors`, and only then restart. Alternatively,
+restore the private component-directory backup and restart. Keep the existing
+Devices & services integration and its stored configuration in both directions.
+If setup still fails, restore the full Home Assistant backup.
+
+HACS documents the distinction between removing downloaded repository files
+and related data in its [repository removal guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#removing-a-repository).
 
 ### Option B: Manual installation (custom_component)
 
@@ -65,7 +133,7 @@ Prerequisite: SSH into your server.
 [Home Assistant Add-on: SSH server](https://github.com/home-assistant/hassio-addons/tree/master/ssh)
 
 1. Clone the git master branch.
-`git clone https://github.com/ollo69/ha-smartthinq-sensors.git`
+`git clone https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors.git`
 2. If missing, create a `custom_components` directory where your `configuration.yaml` file resides. This is usually in the config directory of homeassistant.
 `mkdir ~/.homeassistant/custom_components`
 3. Copy the `smartthinq_sensors` directory within the `custom_components` directory of your homeassistant installation from step 2.

@@ -17,12 +17,12 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
-    CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
     PERCENTAGE,
     STATE_UNAVAILABLE,
     EntityCategory,
     UnitOfPower,
     UnitOfTime,
+    UnitOfVolume,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
@@ -41,6 +41,7 @@ from .const import (
     ATTR_OVEN_UPPER_TARGET_TEMP,
     ATTR_REMAIN_TIME,
     ATTR_RESERVE_TIME,
+    CONCENTRATION_MICROGRAMS_PER_CUBIC_METER,
     DEFAULT_ICON,
     DEFAULT_SENSOR,
     DOMAIN,
@@ -67,6 +68,7 @@ from .wideq import (
     WashDeviceFeatures,
     WaterHeaterFeatures,
 )
+from .wideq.devices.washerDryer import EZDISPENSE_FEATURES, EZDISPENSE_MODES
 
 # service definition
 SERVICE_REMOTE_START = "remote_start"
@@ -127,6 +129,32 @@ WASH_DEV_SENSORS: tuple[ThinQSensorEntityDescription, ...] = (
         key=WashDeviceFeatures.RINSEMODE,
         name="Rinse mode",
         icon="mdi:waves",
+    ),
+    ThinQSensorEntityDescription(
+        key=WashDeviceFeatures.WASH_MODE,
+        translation_key=WashDeviceFeatures.WASH_MODE,
+        has_entity_name=True,
+        icon="mdi:washing-machine",
+    ),
+    *(
+        description
+        for mode, _, dose, _ in EZDISPENSE_FEATURES
+        for description in (
+            ThinQSensorEntityDescription(
+                key=mode,
+                translation_key=mode,
+                has_entity_name=True,
+                device_class=SensorDeviceClass.ENUM,
+                options=list(EZDISPENSE_MODES.values()),
+            ),
+            ThinQSensorEntityDescription(
+                key=dose,
+                translation_key=dose,
+                has_entity_name=True,
+                device_class=SensorDeviceClass.VOLUME,
+                native_unit_of_measurement=UnitOfVolume.MILLILITERS,
+            ),
+        )
     ),
     ThinQSensorEntityDescription(
         key=WashDeviceFeatures.TEMPCONTROL,
@@ -617,7 +645,7 @@ async def async_setup_entry(
     platform = current_platform.get()
     platform.async_register_entity_service(
         SERVICE_REMOTE_START,
-        {vol.Optional("course"): str},
+        {vol.Optional("course"): str, vol.Optional("overrides"): dict},
         "async_remote_start",
         [SUPPORT_WM_SERVICES],
     )
@@ -729,11 +757,13 @@ class LGESensor(CoordinatorEntity, SensorEntity):
 
         return None
 
-    async def async_remote_start(self, course: str | None = None):
+    async def async_remote_start(
+        self, course: str | None = None, overrides: dict | None = None
+    ):
         """Call the remote start command for WM devices."""
         if self._api.type not in WM_DEVICE_TYPES:
             raise NotImplementedError()
-        await self._api.device.remote_start(course)
+        await self._api.device.remote_start(course, overrides)
 
     async def async_wake_up(self):
         """Call the wakeup command for WM devices."""

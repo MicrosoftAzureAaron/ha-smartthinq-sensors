@@ -60,6 +60,7 @@ from .wideq.core_exceptions import (
     MonitorRefreshError,
     MonitorUnavailableError,
     NotConnectedError,
+    TokenError,
 )
 from .wideq.device import Device as ThinQDevice
 
@@ -232,14 +233,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
         return False
 
-    # Forward the scan_interval number entity before any LG call so users can
-    # adjust the polling rate even when the LG cloud is unreachable.
+    # Seed the interval before initializing devices, but defer ALL platform
+    # setup until LG initialization succeeds. A failed attempt must not leave
+    # a forwarded number platform behind for HA's next setup attempt.
     hass.data.setdefault(DOMAIN, {})[CONF_SCAN_INTERVAL] = int(
         entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
     )
-    await hass.config_entries.async_forward_entry_setups(entry, [Platform.NUMBER])
-    entry.async_on_unload(entry.add_update_listener(_options_update_listener))
-
     log_info: bool = hass.data[DOMAIN].get(SIGNAL_RELOAD_ENTRY, 0) < 2
     if log_info:
         hass.data[DOMAIN][SIGNAL_RELOAD_ENTRY] = 2
@@ -263,7 +262,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         client = await lge_auth.create_client_from_token(
             refresh_token, oauth2_url, client_id, _update_clientid_callback
         )
-    except (AuthenticationError, InvalidCredentialError) as exc:
+    except (AuthenticationError, InvalidCredentialError, TokenError) as exc:
         if (auth_retry := hass.data[DOMAIN].get(AUTH_RETRY, 0)) >= MAX_AUTH_RETRY:
             hass.data.pop(DOMAIN)
             # Launch config entries reauth setup
@@ -284,11 +283,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _LOGGER.warning(
                 "Connection not available. ThinQ platform not ready", exc_info=exc
             )
-        # Keep the entry loaded so the number entity is usable and the user
-        # can adjust scan_interval; reload the entry once LG is reachable.
-        return True
+        raise ConfigEntryNotReady("ThinQ client initialization failed") from exc
 
     if not client.has_devices:
+        await client.close()
         _LOGGER.error("No ThinQ devices found. Component setup aborted")
         return False
 
@@ -304,12 +302,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 "Connection not available. ThinQ platform not ready", exc_info=exc
             )
         await client.close()
-        return True
+        raise ConfigEntryNotReady("ThinQ device initialization failed") from exc
 
     if discovered_devices is None:
         await client.close()
-        _LOGGER.warning("ThinQ platform not ready: no devices found")
-        return True
+        raise ConfigEntryNotReady("ThinQ platform not ready: no devices found")
 
     # remove device not available anymore
     dev_ids = [v for ids in discovered_devices.values() for v in ids]
@@ -334,6 +331,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _close_lg_client)
     )
 
+    # A successful initialization ends any previous authentication retry streak.
+    hass.data[DOMAIN].pop(AUTH_RETRY, None)
+    entry.async_on_unload(entry.add_update_listener(_options_update_listener))
+
     # update() (not assignment) preserves the CONF_SCAN_INTERVAL seeded earlier.
     hass.data[DOMAIN].update(
         {
@@ -343,9 +344,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             DISCOVERED_DEVICES: discovered_devices,
         }
     )
-    await hass.config_entries.async_forward_entry_setups(
-        entry, [p for p in SMARTTHINQ_PLATFORMS if p is not Platform.NUMBER]
-    )
+    await hass.config_entries.async_forward_entry_setups(entry, SMARTTHINQ_PLATFORMS)
 
     start_devices_discovery(hass, entry, client)
 
@@ -375,11 +374,9 @@ async def _options_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> N
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
-    # If LG never connected, only the number platform was forwarded; trying to
-    # unload the LG-dependent platforms in that case errors out per-platform.
-    lg_loaded = CLIENT in hass.data.get(DOMAIN, {})
-    platforms = SMARTTHINQ_PLATFORMS if lg_loaded else [Platform.NUMBER]
-    if unload_ok := await hass.config_entries.async_unload_platforms(entry, platforms):
+    if unload_ok := await hass.config_entries.async_unload_platforms(
+        entry, SMARTTHINQ_PLATFORMS
+    ):
         data = hass.data.pop(DOMAIN)
         reload = data.get(SIGNAL_RELOAD_ENTRY, 0)
         if reload > 0:
@@ -672,6 +669,24 @@ async def lge_devices_setup(
 
 
 @callback
+def async_get_lg_device(
+    device_registry: dr.DeviceRegistry, device_id: str, entry_id: str
+) -> dr.DeviceEntry | None:
+    """Get the device entry for one LG device, scoped to its config entry.
+
+    async_get_device_by_identifier() was added in HA 2026.8.0. This
+    integration's floor is 2025.7.0 (see hacs.json), so fall back to the
+    deprecated async_get_device() -- removal scheduled for 2027.8 -- on
+    older core.
+    """
+    if hasattr(device_registry, "async_get_device_by_identifier"):
+        return device_registry.async_get_device_by_identifier(
+            (DOMAIN, device_id), entry_id
+        )
+    return device_registry.async_get_device({(DOMAIN, device_id)})
+
+
+@callback
 def cleanup_orphan_lge_devices(
     hass: HomeAssistant, entry_id: str, valid_dev_ids: list[str]
 ) -> None:
@@ -684,7 +699,7 @@ def cleanup_orphan_lge_devices(
     # get list of valid devices
     valid_reg_dev_ids = []
     for device_id in valid_dev_ids:
-        dev = device_registry.async_get_device({(DOMAIN, device_id)})
+        dev = async_get_lg_device(device_registry, device_id, entry_id)
         if dev is not None:
             valid_reg_dev_ids.append(dev.id)
 

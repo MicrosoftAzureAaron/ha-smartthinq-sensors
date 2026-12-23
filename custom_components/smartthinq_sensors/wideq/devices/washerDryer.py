@@ -7,6 +7,7 @@ from copy import deepcopy
 from enum import IntEnum
 import json
 import logging
+import math
 
 from ..backports.functools import cached_property
 from ..const import StateOptions, WashDeviceFeatures
@@ -14,6 +15,7 @@ from ..core_async import ClientAsync
 from ..core_exceptions import InvalidDeviceStatus
 from ..device import Device, DeviceStatus
 from ..device_info import DeviceInfo, DeviceType
+from ..model_info import TYPE_RANGE, RangeValue
 
 STATE_WM_POWER_OFF = "STATE_POWER_OFF"
 STATE_WM_INITIAL = "STATE_INITIAL"
@@ -31,6 +33,7 @@ WM_ROOT_DATA = "washerDryer"
 WM_SUB_KEYS = {"mini": "miniState", "Sub": "SubState"}
 
 POWER_STATUS_KEY = ["State", "state"]
+BUZZER_STATUS_KEY = ["Buzzer", "buzzer"]
 
 CMD_POWER_OFF = [[None, "WMControl"], ["PowerOff", "WMOff"], [None, None]]
 CMD_WAKE_UP = [[None, "WMWakeup"], ["OperationWakeUp", "WMWakeup"], [None, None]]
@@ -41,13 +44,61 @@ CMD_REMOTE_START = [
     ["Start", "WMStart"],
 ]
 
+# End-of-cycle chime volume. Keys and order come from the model JSON
+# ("buzzer" valueMapping), index 0 (off) through 4 (loudest); values are the
+# options offered in Home Assistant.
+BUZZER_LEVELS = {
+    "BUZZER_OFF": "Off",
+    "BUZZER_1": "Low",
+    "BUZZER_2": "Medium",
+    "BUZZER_3": "High",
+    "BUZZER_4": "Very High",
+}
+BUZZER_RAW_VALUES = {name: raw for raw, name in BUZZER_LEVELS.items()}
+
 VT_CTRL_CMD = {
     "WMOff": {"cmd": "power", "type": "ABSOLUTE", "value": "POWER_OFF"},
     "WMWakeup": {"cmd": "power", "type": "ABSOLUTE", "value": "POWER_ON"},
     "WMStop": {"cmd": "wmControl", "type": "ABSOLUTE", "value": "PAUSE"},
     "WMStart": {"cmd": "wmControl", "type": "ABSOLUTE", "value": "START"},
+    # one command per level: _prepare_command_vtctrl() looks the frame up by name
+    **{
+        f"WMBuzzer_{level}": {"cmd": "buzzer", "type": "ABSOLUTE", "value": level}
+        for level in BUZZER_LEVELS
+    },
 }
 VT_CTRL_COURSE_INFO = "vt_ctrl_course_info"
+
+SNAPSHOT_ENUM_FEATURES = {
+    WashDeviceFeatures.EZDISPENSE_DRAWER: (
+        "ezDispenseDrawerState",
+        {"ezDisDrawer_OPEN": "open", "ezDisDrawer_CLOSE": "closed"},
+    ),
+    WashDeviceFeatures.EZDISPENSE_TYPE: (
+        "ezDispenseType",
+        {
+            "EZD_DETERGENT_SOFTENER": "detergent_softener",
+            "EZD_DETERGENT_LINK": "detergent_link",
+            "EZD_DETERGENT_MAIN": "detergent_main",
+            "EZD_DETERGENT_SUB": "detergent_sub",
+        },
+    ),
+    WashDeviceFeatures.AI_DD_INDICATOR: (
+        "AIDDLed",
+        {"AIDDLed_ON": StateOptions.ON, "AIDDLed_OFF": StateOptions.OFF},
+    ),
+}
+
+SNAPSHOT_NUMBER_FEATURES = {
+    WashDeviceFeatures.PERIODIC_ENERGY_RAW: "periodicEnergyData",
+    WashDeviceFeatures.ACCUMULATED_ENERGY_RAW: "accumulatedEnergyData",
+    WashDeviceFeatures.WEATHER_TEMPERATURE: "dnn_temp",
+    WashDeviceFeatures.WEATHER_HUMIDITY: "dnn_humidity",
+    WashDeviceFeatures.WEATHER_PRECIPITATION_PROBABILITY: "dnn_precipitationProbability",
+    WashDeviceFeatures.WEATHER_DUST: "dnn_dust",
+    WashDeviceFeatures.WEATHER_WASHING_INDEX: "dnn_washingIndex",
+    WashDeviceFeatures.WASHING_INDEX: "washingIndex",
+}
 
 BIT_FEATURES = {
     WashDeviceFeatures.ANTICREASE: ["AntiCrease", "antiCrease"],
@@ -74,6 +125,27 @@ BIT_FEATURES = {
 
 INVERTED_BITS = [WashDeviceFeatures.DOOROPEN]
 
+EZDISPENSE_FEATURES = (
+    (
+        WashDeviceFeatures.DETERGENT_DISPENSE_MODE,
+        "ezCSDetergentSetVal",
+        WashDeviceFeatures.DETERGENT_DOSE,
+        "ezDetergentAmount",
+    ),
+    (
+        WashDeviceFeatures.SOFTENER_DISPENSE_MODE,
+        "ezCSSoftenerSetVal",
+        WashDeviceFeatures.SOFTENER_DOSE,
+        "ezSoftenerAmount",
+    ),
+)
+EZDISPENSE_MODES = {
+    "@WM_EDD_NOT_USE_W": "off",
+    "@WM_EDD_LESS_W": "less",
+    "@WM_EDD_NORMAL_W": "normal",
+    "@WM_EDD_MORE_W": "more",
+}
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -83,6 +155,7 @@ class CourseType(IntEnum):
     COURSE = 0
     SMARTCOURSE = 1
     OPCOURSE = 2
+    DOWNLOADED = 3
 
 
 _COURSE_KEYS = {
@@ -92,6 +165,7 @@ _COURSE_KEYS = {
         ["SmartCourse"],
         ["smartCourseType", "downloadedCourseType"],
     ],
+    CourseType.DOWNLOADED: [[], ["downloadedCourseType"]],
 }
 _COURSE_TYPE = "courseType"
 _CURRENT_COURSE = "Current course"
@@ -131,6 +205,7 @@ class WMDevice(Device):
         self._remote_start_pressed = False
         self._power_on_available: bool = None
         self._initial_bit_start: bool = False
+        self._course_overrides: dict = {}
 
     @cached_property
     def _state_power_off(self):
@@ -421,6 +496,13 @@ class WMDevice(Device):
 
         if not course_set:
             ret_data[VT_CTRL_COURSE_INFO] = course_info
+
+        # Apply user supplied option overrides (e.g. temperature, spin,
+        # rinse) on top of the selected course defaults. Keys must match
+        # the course "function" value keys; invalid values are rejected
+        # by the ThinQ backend.
+        for _okey, _oval in self._course_overrides.items():
+            ret_data[_okey] = _oval
 
         _LOGGER.debug("Prepared course data: %s", ret_data)
         return ret_data
@@ -717,26 +799,63 @@ class WMDevice(Device):
         self._update_status(POWER_STATUS_KEY, self._state_power_off)
 
     async def wake_up(self):
-        """Wakeup the device."""
-        if not self._stand_by:
-            raise InvalidDeviceStatus()
-
+        """Wakeup the device from power-save / sleep mode."""
+        # Do not gate on ``self._stand_by``: when the appliance is in
+        # power-save sleep it reports an empty status (so ``_stand_by`` is
+        # False), yet that is exactly when a wake-up is required. The
+        # official ThinQ app's "sleep off" button is likewise always
+        # available in this state.
         keys = self._get_cmd_keys(CMD_WAKE_UP)
         await self.set(keys[0], keys[1])
         self._stand_by = False
         self._update_status(POWER_STATUS_KEY, self._state_power_on_init)
 
-    async def remote_start(self, course_name: str | None = None) -> None:
-        """Remote start the device."""
+    async def remote_start(
+        self, course_name: str | None = None, overrides: dict | None = None
+    ) -> None:
+        """Remote start the device.
+
+        ``overrides`` optionally overrides selected course option defaults
+        (e.g. ``{"temp": "TEMP_60"}``) for washer-dryer devices.
+        """
         if not self.remote_start_enabled:
             raise InvalidDeviceStatus()
 
         if course_name and self._initial_bit_start:
             await self.select_start_course(course_name)
 
-        keys = self._get_cmd_keys(CMD_REMOTE_START)
-        await self.set(keys[0], keys[1], key=keys[2])
+        self._course_overrides = overrides or {}
+        try:
+            keys = self._get_cmd_keys(CMD_REMOTE_START)
+            await self.set(keys[0], keys[1], key=keys[2])
+        finally:
+            self._course_overrides = {}
         self._remote_start_pressed = True
+
+    @cached_property
+    def buzzer_levels(self) -> list[str]:
+        """Return the available chime volume levels."""
+        key = self.getkey(self._get_state_key(BUZZER_STATUS_KEY))
+        if not self.model_info.is_enum_type(key):
+            return []
+        # options maps raw value -> label, and the labels are model specific
+        # (@WM_MP_<model>_BUZZER_n_W), so match on the keys.
+        options = self.model_info.value(key).options
+        return [name for raw, name in BUZZER_LEVELS.items() if raw in options]
+
+    async def set_buzzer_level(self, level: str) -> None:
+        """Set the end-of-cycle chime volume."""
+        if level not in self.buzzer_levels:
+            raise ValueError(f"Invalid chime volume: {level}")
+
+        keys = self._get_cmd_keys(
+            [
+                [None, "WMControl"],
+                [None, f"WMBuzzer_{BUZZER_RAW_VALUES[level]}"],
+                [None, None],
+            ]
+        )
+        await self.set(keys[0], keys[1])
 
     async def pause(self):
         """Pause the device."""
@@ -986,21 +1105,25 @@ class WMStatus(DeviceStatus):
             return False
         return True
 
+    def _get_course_name(self, course_type: CourseType) -> str:
+        """Resolve the course stored in the specified program slot."""
+        if not (course_key := self._device.get_course_key(course_type)):
+            return StateOptions.NONE
+        course = self.lookup_reference(course_key, ref_key="name")
+        name = self._device.get_enum_text(course)
+        if course_type is CourseType.DOWNLOADED and name == course:
+            return self.lookup_reference(course_key) or name
+        return name
+
     @property
     def current_course(self):
         """Return current course."""
-        if not (course_key := self._device.get_course_key(CourseType.COURSE)):
-            return StateOptions.NONE
-        course = self.lookup_reference(course_key, ref_key="name")
-        return self._device.get_enum_text(course)
+        return self._get_course_name(CourseType.COURSE)
 
     @property
     def current_smartcourse(self):
         """Return current smartcourse."""
-        if not (course_key := self._device.get_course_key(CourseType.SMARTCOURSE)):
-            return StateOptions.NONE
-        smart_course = self.lookup_reference(course_key, ref_key="name")
-        return self._device.get_enum_text(smart_course)
+        return self._get_course_name(CourseType.SMARTCOURSE)
 
     def _get_time_info(self, keys: list[str]):
         """Return time info for specific key."""
@@ -1093,6 +1216,18 @@ class WMStatus(DeviceStatus):
         if not spin_speed:
             spin_speed = StateOptions.NONE
         return self._update_feature(WashDeviceFeatures.SPINSPEED, spin_speed)
+
+    @property
+    def buzzer_level_option_state(self):
+        """Return chime volume state."""
+        keys = self._getkeys(BUZZER_STATUS_KEY)
+        if not (curr_key := self._get_data_key(keys)):
+            return None
+        # map the raw value (BUZZER_OFF .. BUZZER_4) onto the same option names
+        # WMDevice.buzzer_levels offers, and store it with get_text=False. The
+        # model JSON label is model specific and would never match.
+        buzzer = BUZZER_LEVELS.get(self._data.get(curr_key), StateOptions.NONE)
+        return self._update_feature(WashDeviceFeatures.BUZZERLEVEL, buzzer, False)
 
     @property
     def water_temp_option_state(self):
@@ -1194,6 +1329,35 @@ class WMStatus(DeviceStatus):
             status = StateOptions.OFF
         return self._update_feature(WashDeviceFeatures.STANDBY, status)
 
+    def _snapshot_number(self, field: str) -> float | None:
+        """Read a finite number from the snapshot's numeric or string value."""
+        raw = self.lookup_range(self._getkeys(field))
+        if type(raw) not in (int, float, str):
+            return None
+        try:
+            value = float(raw)
+        except (OverflowError, ValueError):
+            return None
+        return value if math.isfinite(value) else None
+
+    def _update_snapshot_features(self) -> None:
+        """Expose additional telemetry from the existing ThinQ2 snapshot."""
+        for feature, (field, states) in SNAPSHOT_ENUM_FEATURES.items():
+            raw = self.lookup_range(self._getkeys(field))
+            if isinstance(raw, str) and raw in states:
+                self._update_feature(feature, states[raw], get_text=False)
+
+        for feature, field in SNAPSHOT_NUMBER_FEATURES.items():
+            value = self._snapshot_number(field)
+            if value is not None:
+                self._update_feature(feature, value, get_text=False)
+
+        course = self._get_course_name(CourseType.DOWNLOADED)
+        if course != StateOptions.NONE:
+            self._update_feature(
+                WashDeviceFeatures.DOWNLOADED_COURSE, course, get_text=False
+            )
+
     def _update_bit_features(self):
         """Update features related to bit status."""
         index = 1 if self.is_info_v2 else 0
@@ -1204,6 +1368,29 @@ class WMStatus(DeviceStatus):
             )
             self._update_feature(feature, status, False)
 
+    def _ezdispense_dose_ml(self, key: str) -> float | None:
+        """Read a reported metric dose within the model's supported range."""
+        bounds = self._device.model_info.value(key, [TYPE_RANGE])
+        raw = self.lookup_range(key)
+        if not isinstance(bounds, RangeValue) or type(raw) not in (int, float, str):
+            return None
+        try:
+            amount_ml = float(raw)
+        except ValueError:
+            return None
+        return amount_ml if bounds.min <= amount_ml <= bounds.max else None
+
+    def _update_ezdispense_features(self) -> None:
+        # The amount scale for an ounce snapshot has not been verified.
+        metric = self.lookup_enum(self._getkeys("ezDispenseNotation")) == "ml"
+        for mode_feature, mode_field, dose_feature, dose_field in EZDISPENSE_FEATURES:
+            if mode_key := self.get_model_info_key(self._getkeys(mode_field)):
+                mode = EZDISPENSE_MODES.get(self.lookup_enum(mode_key))
+                self._update_feature(mode_feature, mode, False, allow_none=True)
+            if dose_key := self.get_model_info_key(self._getkeys(dose_field)):
+                dose_ml = self._ezdispense_dose_ml(dose_key) if metric else None
+                self._update_feature(dose_feature, dose_ml, False, allow_none=True)
+
     def _update_features(self):
         _ = [
             self.run_state,
@@ -1211,6 +1398,7 @@ class WMStatus(DeviceStatus):
             self.process_state,
             self.error_msg,
             self.spin_option_state,
+            self.buzzer_level_option_state,
             self.water_temp_option_state,
             self.rinse_mode_option_state,
             self.dry_level_option_state,
@@ -1220,4 +1408,14 @@ class WMStatus(DeviceStatus):
             self.tubclean_count,
             self.standby_state,
         ]
+        if self.is_info_v2 and not self.is_dryer:
+            self._update_snapshot_features()
         self._update_bit_features()
+        if not self.is_dryer:
+            if wash_key := self.get_model_info_key(self._getkeys("soilWash")):
+                self._update_feature(
+                    WashDeviceFeatures.WASH_MODE,
+                    self.lookup_enum(wash_key) or None,
+                    allow_none=True,
+                )
+            self._update_ezdispense_features()

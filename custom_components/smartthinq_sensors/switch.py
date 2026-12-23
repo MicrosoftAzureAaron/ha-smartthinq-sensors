@@ -74,6 +74,14 @@ REFRIGERATOR_SWITCH: tuple[ThinQSwitchEntityDescription, ...] = (
         available_fn=lambda x: x.device.set_values_allowed,
     ),
     ThinQSwitchEntityDescription(
+        key=RefrigeratorFeatures.SABBATH,
+        name="Sabbath mode",
+        icon="mdi:candle",
+        turn_off_fn=lambda x: x.device.set_sabbath_mode(False),
+        turn_on_fn=lambda x: x.device.set_sabbath_mode(True),
+        available_fn=lambda x: x.is_power_on,
+    ),
+    ThinQSwitchEntityDescription(
         key=RefrigeratorFeatures.EXPRESSMODE,
         name="Express mode",
         icon="mdi:snowflake",
@@ -120,6 +128,13 @@ AC_SWITCH: tuple[ThinQSwitchEntityDescription, ...] = (
         turn_off_fn=lambda x: x.device.set_mode_awhp_silent(False),
         turn_on_fn=lambda x: x.device.set_mode_awhp_silent(True),
         available_fn=lambda x: x.is_power_on,
+    ),
+    ThinQSwitchEntityDescription(
+        key=AirConditionerFeatures.BELL_SOUND,
+        name="Bell sound",
+        icon="mdi:bell-ring",
+        turn_off_fn=lambda x: x.device.set_bell_sound(False),
+        turn_on_fn=lambda x: x.device.set_bell_sound(True),
     ),
 )
 MICROWAVE_SWITCH: tuple[ThinQSwitchEntityDescription, ...] = (

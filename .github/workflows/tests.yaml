@@ -1,6 +1,7 @@
 name: Python tests
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - master
@@ -42,3 +43,28 @@ jobs:
             -o console_output_style=count \
             -p no:sugar \
             tests
+
+  current-runtime-imports:
+    name: Import platforms on HA 2026.12.3
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+            python-version: "3.14"
+      - name: Install current Home Assistant and integration dependencies
+        run: |
+            python -m pip install homeassistant==2026.12.3 \
+              "pycountry>=23.12.11" "xmltodict>=0.13.0" \
+              "charset_normalizer>=3.2.0"
+      - name: Import every integration platform without appliance access
+        run: |
+            python - <<'PY'
+            import importlib
+            for module in (
+                "binary_sensor", "button", "climate", "config_flow", "diagnostics",
+                "fan", "humidifier", "light", "number", "select", "sensor",
+                "switch", "water_heater",
+            ):
+                importlib.import_module(f"custom_components.smartthinq_sensors.{module}")
+            PY

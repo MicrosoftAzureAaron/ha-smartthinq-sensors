@@ -1,5 +1,15 @@
 # LG ThinQ Devices integration for HomeAssistant
 
+> **Personal, best-effort snapshot. Further updates may never happen.**
+> This fork does not promise maintenance, support, issue triage, or future
+> compatibility/security fixes. Credit remains with the upstream project and
+> contributors. Historical promises in the inherited documentation below do
+> not apply to this fork.
+>
+> When replacing upstream, keep the existing Devices & services integration.
+> Back up first and follow the
+> [HACS migration and rollback instructions](https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors#switching-an-existing-installation-from-upstream).
+
 A HomeAssistant custom integration to monitor and control LG devices using ThinQ API based on [WideQ project][wideq].
 
 Supported devices are:
