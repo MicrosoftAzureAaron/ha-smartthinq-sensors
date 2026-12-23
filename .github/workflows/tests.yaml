@@ -68,3 +68,5 @@ jobs:
             ):
                 importlib.import_module(f"custom_components.smartthinq_sensors.{module}")
             PY
+      - name: Test temperature compatibility
+        run: python -m unittest tests.test_temperature_compat

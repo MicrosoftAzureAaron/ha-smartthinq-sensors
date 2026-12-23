@@ -461,12 +461,12 @@ class LGEDevice:
     @property
     def device_info(self) -> DeviceInfo:
         """Return device info for the device."""
-        data = DeviceInfo(
-            identifiers={(DOMAIN, self._device_id)},
-            name=self._name,
-            manufacturer="LG",
-            model=f"{self._model} ({self._type.name})",
-        )
+        data = {
+            "identifiers": {(DOMAIN, self._device_id)},
+            "name": self._name,
+            "manufacturer": "LG",
+            "model": f"{self._model} ({self._type.name})",
+        }
         if self._firmware:
             data["sw_version"] = self._firmware
         if self._mac and not self._root_dev_id:
@@ -474,7 +474,7 @@ class LGEDevice:
         if self._root_dev_id:
             data["via_device"] = (DOMAIN, self._root_dev_id)
 
-        return data
+        return DeviceInfo(**data)
 
     @property
     def coordinator(self) -> DataUpdateCoordinator | None:
