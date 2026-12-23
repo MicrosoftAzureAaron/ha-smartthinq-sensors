@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from custom_components.smartthinq_sensors.wideq.devices.ac import ACDevice
+from custom_components.smartthinq_sensors.wideq.devices.ac import AirConditionerDevice
 
 
 @pytest.mark.parametrize(
@@ -15,7 +15,7 @@ async def test_set_bell_sound_uses_model_mode(
     enabled: bool, expected_mode: str
 ) -> None:
     """Send the matching on/off value through the model's basic control."""
-    device = ACDevice.__new__(ACDevice)
+    device = AirConditionerDevice.__new__(AirConditionerDevice)
     device.__dict__["is_bell_sound_supported"] = True
     device._model_info = Mock()
     device._model_info.enum_value.return_value = expected_mode
@@ -31,7 +31,7 @@ async def test_set_bell_sound_uses_model_mode(
 
 async def test_set_bell_sound_rejects_unsupported_model() -> None:
     """Avoid sending a command if the model does not advertise the feature."""
-    device = ACDevice.__new__(ACDevice)
+    device = AirConditionerDevice.__new__(AirConditionerDevice)
     device.__dict__["is_bell_sound_supported"] = False
     device.set = AsyncMock()
 
