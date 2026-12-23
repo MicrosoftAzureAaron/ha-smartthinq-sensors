@@ -16,12 +16,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import LGEDevice
 from .const import DOMAIN, LGE_DEVICES, LGE_DISCOVERY_NEW
-from .wideq import (
-    WM_DEVICE_TYPES,
-    DeviceType,
-    MicroWaveFeatures,
-    WashDeviceFeatures,
-)
+from .wideq import WM_DEVICE_TYPES, DeviceType, MicroWaveFeatures, WashDeviceFeatures
 
 _LOGGER = logging.getLogger(__name__)
 
