@@ -73,61 +73,124 @@ If during configuration you receive the message "No SmartThinQ devices found", p
 
 ## Installation
 
-You can install this component in two ways: via [HACS](https://github.com/hacs/integration) or manually.
+Already using `ollo69/ha-smartthinq-sensors`? Follow the
+[migration guide](#switching-an-existing-installation-from-upstream) instead
+of setting up the integration again.
 
-### Option A: Installing via HACS
+### Installing via Home Assistant Marketplace
 
-This fork is a **custom repository**, not the default HACS listing.
+1. Go to **Settings > Marketplace > Add from link**. Connect your own GitHub
+   account if prompted.
+2. Add `https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors`. If
+   prompted for a type, select **Integration**.
+3. Open **SmartThinQ LGE Sensors - Personal Snapshot** by **MicrosoftAzureAaron**,
+   select **Install**, and confirm the release version.
+4. Restart Home Assistant when prompted.
 
-1. In HACS, open the top-right menu and select **Custom repositories**.
-2. Add `https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors`
-   with type **Integration**.
-3. Open **SmartThinQ LGE Sensors - Personal Snapshot**. Verify that the
-   repository owner is **MicrosoftAzureAaron**, then download a published release.
-4. Restart Home Assistant.
+See the [Marketplace custom-repository instructions](https://www.home-assistant.io/integrations/marketplace/#custom-repositories).
 
-See the [official HACS custom-repository instructions](https://www.hacs.xyz/docs/faq/custom_repositories/).
-Do not install both this fork and upstream over the same component directory.
+### Installing via HACS
 
-#### Switching an existing installation from upstream
+If you still use HACS, add `https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors`
+under **HACS > Custom repositories** with type **Integration**. Download
+**SmartThinQ LGE Sensors - Personal Snapshot** by **MicrosoftAzureAaron**, then
+restart Home Assistant. See the [HACS custom-repository instructions](https://www.hacs.xyz/docs/faq/custom_repositories/).
 
-The integration domain remains `smartthinq_sensors`. This is a replacement of
-the integration's code, not a second integration or an appliance re-pairing.
+### Switching an existing installation from upstream
 
-1. Make a full Home Assistant backup and a private copy of the current
-   `custom_components/smartthinq_sensors` directory. Record the installed
-   version and disable automatic updates while switching.
-2. In **HACS only**, find the downloaded `ollo69/ha-smartthinq-sensors`
-   repository and select **Remove**. HACS removes its downloaded files but
-   does not remove the integration's stored configuration.
-   **Do not remove SmartThinQ from Settings > Devices & services**, delete its
-   devices/entities, or edit `.storage`.
-3. **Before restarting Home Assistant**, add this fork as a custom repository
-   using the instructions above and download its release. The fork must be
-   installed in the same `custom_components/smartthinq_sensors` directory.
-   If HACS reports a duplicate repository/component, finish removing the old
-   HACS download first; do not rename the integration domain to work around it.
-4. Confirm the downloaded repository owner and release version, then restart
-   Home Assistant once. Do not select **Add integration** again: the existing
-   configuration should load with the replacement code.
-5. Check the existing appliance devices, entity IDs, areas, and automations,
-   and review logs for authentication or setup errors. Allow the normal polling
-   interval for status updates; do not increase polling to force a quick test.
+The fork uses the same integration domain and directory:
+`custom_components/smartthinq_sensors`. Replace the code in place; do not
+install both repositories or set up a second integration.
 
-Entity and device identifiers are intentionally preserved, but back up first:
-automated tests cannot guarantee behavior for every appliance model or LG
-cloud-account state. No live appliance-control test is performed by CI.
+> [!WARNING]
+> **Do not select "Delete and uninstall" in Marketplace or remove SmartThinQ
+> from Settings > Devices & services.** These actions can delete the existing
+> configuration, devices, and entities. Cancel if prompted to delete the setup.
 
-**Rollback:** remove the fork's download in HACS, download your recorded upstream
-version from `ollo69/ha-smartthinq-sensors`, and only then restart. Alternatively,
-restore the private component-directory backup and restart. Keep the existing
-Devices & services integration and its stored configuration in both directions.
-If setup still fails, restore the full Home Assistant backup.
+Before switching, make a [full Home Assistant backup](https://www.home-assistant.io/common-tasks/general/backups/)
+and save a private copy of the upstream component directory outside of
+`custom_components`. Record the current version and polling interval, and
+pause any automatic updates for the upstream repository while switching.
 
-HACS documents the distinction between removing downloaded repository files
-and related data in its [repository removal guide](https://www.hacs.xyz/docs/use/repositories/dashboard/#removing-a-repository).
+#### Marketplace migration
 
-### Option B: Manual installation (custom_component)
+1. [Add the fork from its link](#installing-via-home-assistant-marketplace) and
+   try **Install** without uninstalling upstream. If installation succeeds,
+   continue to [After switching](#after-switching).
+2. If Marketplace says the `smartthinq_sensors` directory belongs to
+   `ollo69/ha-smartthinq-sensors`, cancel the dialog. This is a
+   [known Marketplace limitation](https://github.com/home-assistant/core/issues/190454).
+   The steps below are an **unsupported workaround**, used successfully on
+   Home Assistant 2026.12.3 with Marketplace repository storage format 1.1.
+   If you cannot safely back up or edit the file, leave upstream installed.
+3. In **Settings > Devices & services > Marketplace**, disable the
+   **Marketplace** integration entry and wait for it to unload. **Do not
+   disable or delete the LG integration.** With Marketplace disabled, make a
+   separate private copy of `.storage/marketplace.repositories` from the
+   Home Assistant configuration directory.
+4. Open the original file as JSON. Check that `key` is `marketplace.repositories`,
+   `version` and `minor_version` are both `1`, and the `data` object contains
+   both repositories, identified by `full_name` and the domain
+   `smartthinq_sensors`. Upstream should be the only repository for that
+   domain marked `"installed": true`. If these checks don't match, leave the
+   file unchanged and re-enable Marketplace.
+5. From **only** the `ollo69/ha-smartthinq-sensors` record, remove the
+   `installed`, `installed_commit`, and `version_installed` fields if present.
+   Leave the fork record, all other records, and the integration files unchanged.
+   Verify that the edited file is valid JSON and preserve its ownership and
+   permissions so Home Assistant can read and write it.
+   Do not edit `core.config_entries` or the device or entity registries.
+6. Re-enable **Marketplace**, reopen the fork, and install it. Verify the
+   fork's version is listed as installed or pending restart. If the ownership
+   error persists or installation fails, follow [Rollback](#rollback); do not
+   uninstall the integration.
+
+#### HACS migration
+
+Use this path only if you still manage the upstream download in **HACS**, not
+in Home Assistant Marketplace.
+
+1. In **HACS**, use **Remove** on the upstream repository. The
+   [HACS removal action](https://www.hacs.xyz/docs/use/repositories/dashboard/#removing-a-repository)
+   removes the downloaded files, not the integration configuration.
+2. **Before restarting Home Assistant**, [add the fork as a HACS custom
+   repository](#installing-via-hacs) and download its release. If the download
+   fails, reinstall the recorded upstream version or restore the
+   component-directory backup before restarting.
+
+#### After switching
+
+Confirm the downloaded release is from **MicrosoftAzureAaron**, then restart
+Home Assistant once. Do not use **Add integration** again. Verify that the
+existing LG integration loads, appliance entities keep their IDs, and the
+polling interval and automations are intact. Only the fork should be tracked
+as installed; if both listings show as installed, do not uninstall either
+one, since they share the same files. The fork may have a separate update
+entity; use the fork's listing and check any update automations that
+referenced the upstream listing.
+
+Check the logs and allow the normal polling interval for states to update.
+Do not shorten the interval to force a test. The fork still uses LG's
+unofficial API and does not guarantee access if LG rejects your account's
+requests.
+
+#### Rollback
+
+- **Marketplace:** If only the metadata changed and the upstream files are
+  still intact, disable Marketplace, restore the saved metadata, then re-enable
+  it. If the fork replaced the files, stop Home Assistant and restore **both**
+  the upstream component-directory backup and its matching pre-switch
+  Marketplace metadata before starting Home Assistant. If you don't have both
+  copies, use the full HA backup as a recovery option. Do not restore only old
+  metadata over a successful fork install; it would point Marketplace at the
+  wrong repository.
+- **HACS:** Remove the fork download from HACS only, then download your
+  recorded upstream version before restarting.
+
+Keep the existing SmartThinQ integration entry in either case. A full backup
+restore can also undo other Home Assistant changes made since the backup.
+
+### Manual installation (custom_component)
 
 Prerequisite: SSH into your server.
 [Home Assistant Add-on: SSH server](https://github.com/home-assistant/hassio-addons/tree/master/ssh)
@@ -159,7 +222,9 @@ Prerequisite: SSH into your server.
 
 ## Component configuration
 
-Once the component has been installed, you need to configure it using the web interface in order to make it work.
+For a **new installation**, configure the component using the web interface.
+If you migrated from upstream, keep the existing integration entry and skip
+this setup.
 
 1. Go to "Settings->Devices & Services".
 2. Hit shift-reload in your browser (this is important!).

@@ -8,7 +8,7 @@
 >
 > When replacing upstream, keep the existing Devices & services integration.
 > Back up first and follow the
-> [HACS migration and rollback instructions](https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors#switching-an-existing-installation-from-upstream).
+> [Marketplace and HACS migration and rollback instructions](https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors#switching-an-existing-installation-from-upstream).
 
 A HomeAssistant custom integration to monitor and control LG devices using ThinQ API based on [WideQ project][wideq].
 
