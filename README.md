@@ -1,5 +1,10 @@
 # LG ThinQ Devices integration for HomeAssistant - personal fork
 
+The optional **0.43.3 beta 1** adds a regression-tested login error
+classification fix. See [beta testing and evidence](BETA_TESTING.md) before
+installing or proposing an upstream PR. The live observation period is
+pending; a release or a green CI run is not proof of seven days of use.
+
 > [!WARNING]
 > **This is a personal, best-effort community-fixes snapshot, not an actively
 > maintained replacement for the upstream project. Further updates may never
