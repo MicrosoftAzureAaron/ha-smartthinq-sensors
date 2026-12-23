@@ -20,6 +20,26 @@
 
 A HomeAssistant custom integration to monitor and control LG devices using ThinQ API based on [WideQ project][wideq].
 
+## Fork snapshot scope
+
+Version **0.43.1** reviews the **44 upstream PRs open on 2026-12-23**:
+19 integrated, four covered by selected alternatives, and 21 deferred.
+The [per-PR review record](UPSTREAM_PR_REVIEW.json) pins reviewed head commits
+and explains every decision. Integration sometimes means a scoped adaptation;
+it does not mean every upstream patch was merged verbatim.
+
+Included changes cover login/setup recovery, current HA API compatibility,
+temperature conversion, translations, washer telemetry and chime controls,
+washer wake-up/remote-start options, refrigerator Sabbath mode, and AC
+fan/bell controls. New controls remain dependent on appliance-model support.
+Large experimental API/MQTT rewrites and insufficiently validated device
+changes were deliberately deferred.
+
+CI runs the behavioral suite against the project's pinned HA 2025.7.4 test
+environment, imports all platforms on HA 2026.12.3, and runs formatting,
+Hassfest, and HACS checks. These are not live-appliance tests and do not
+guarantee every feature on HA 2026.12.3 or on every LG model.
+
 Supported devices are:
 
 - Air Conditioner
