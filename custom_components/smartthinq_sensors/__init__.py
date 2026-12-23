@@ -131,18 +131,13 @@ class LGEAuthentication:
         self, username: str, password: str
     ) -> dict[str, str] | None:
         """Retrieve oauth info from user login credential."""
-        try:
-            return await ClientAsync.oauth_info_from_user_login(
-                username,
-                password,
-                self._region,
-                self._language,
-                aiohttp_session=self._client_session,
-            )
-        except Exception as exc:  # pylint: disable=broad-except
-            _LOGGER.exception("Error retrieving OAuth info from ThinQ", exc_info=exc)
-
-        return None
+        return await ClientAsync.oauth_info_from_user_login(
+            username,
+            password,
+            self._region,
+            self._language,
+            aiohttp_session=self._client_session,
+        )
 
     async def create_client_from_token(
         self,
