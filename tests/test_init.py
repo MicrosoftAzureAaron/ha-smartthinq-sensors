@@ -23,6 +23,7 @@ from custom_components.smartthinq_sensors.const import (
 )
 from custom_components.smartthinq_sensors.wideq.core_exceptions import (
     InvalidCredentialError,
+    TokenError,
     UseOfficialAPIError,
 )
 
@@ -162,7 +163,8 @@ def entry(hass):
 
 
 @pytest.mark.parametrize(
-    "failure", ["client", "client_repeated", "auth", "devices", "empty_discovery"]
+    "failure",
+    ["client", "client_repeated", "auth", "token", "devices", "empty_discovery"],
 )
 async def test_setup_retry_then_recovery(hass, entry, failure, freezer):
     """Retry through HA, set up the real number platform once, and unload it."""
@@ -180,6 +182,8 @@ async def test_setup_retry_then_recovery(hass, entry, failure, freezer):
         create.side_effect = [UseOfficialAPIError("temporary rejection"), client]
     elif failure == "auth":
         create.side_effect = [InvalidCredentialError("temporary rejection"), client]
+    elif failure == "token":
+        create.side_effect = [TokenError(), client]
     elif failure == "devices":
         discover.side_effect = [
             UseOfficialAPIError("temporary rejection"),
@@ -202,6 +206,8 @@ async def test_setup_retry_then_recovery(hass, entry, failure, freezer):
         assert not await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)
         assert entry.state is ConfigEntryState.SETUP_RETRY
+        if failure == "token":
+            assert hass.data[DOMAIN][AUTH_RETRY] == 1
         assert hass.states.get("number.scan_interval") is None
         if failure in ("devices", "empty_discovery"):
             client.close.assert_awaited_once()
