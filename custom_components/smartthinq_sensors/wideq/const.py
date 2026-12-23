@@ -119,6 +119,7 @@ class WashDeviceFeatures(StrEnum):
     AI_DD_INDICATOR = "ai_dd_indicator"
     ANTICREASE = "anti_crease"
     AUTODOOR = "auto_door"
+    BUZZERLEVEL = "buzzer_level"
     CHILDLOCK = "child_lock"
     CREASECARE = "crease_care"
     DAMPDRYBEEP = "damp_dry_beep"
