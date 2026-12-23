@@ -205,11 +205,15 @@ class SmartThinQFlowHandler(ConfigFlow, domain=DOMAIN):
         )
         if not use_redirect:
             try:
-                oauth_info = await lge_auth.get_oauth_info_from_login(username, password)
+                oauth_info = await lge_auth.get_oauth_info_from_login(
+                    username, password
+                )
             except (AuthenticationError, InvalidCredentialError):
                 return await self._manage_error(RESULT_CRED_FAIL, True)
             except Exception as exc:  # pylint: disable=broad-except
-                _LOGGER.exception("Error retrieving OAuth info from ThinQ", exc_info=exc)
+                _LOGGER.exception(
+                    "Error retrieving OAuth info from ThinQ", exc_info=exc
+                )
                 return await self._manage_error(RESULT_FAIL, True)
             if not oauth_info:
                 return await self._manage_error(RESULT_CRED_FAIL, True)
