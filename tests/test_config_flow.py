@@ -2,6 +2,7 @@
 
 from unittest.mock import AsyncMock, patch
 
+from aiohttp import ClientConnectionError
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -119,6 +120,31 @@ async def test_form_errors(hass, connect, error, reason):
         context={"source": config_entries.SOURCE_USER},
         data=CONFIG_DATA,
     )
+
+    assert result["type"] == data_entry_flow.FlowResultType.FORM
+    assert result["errors"] == {CONF_BASE: reason}
+
+
+@pytest.mark.parametrize(
+    "error,reason",
+    [
+        (AuthenticationError(), "invalid_credentials"),
+        (InvalidCredentialError(), "invalid_credentials"),
+        (ClientConnectionError("offline"), "error_connect"),
+        (TimeoutError(), "error_connect"),
+    ],
+)
+async def test_login_errors(hass, error, reason):
+    """Keep transport failures distinct from rejected login credentials."""
+    with patch(
+        "custom_components.smartthinq_sensors.ClientAsync.oauth_info_from_user_login",
+        side_effect=error,
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": config_entries.SOURCE_USER},
+            data=CONFIG_DATA,
+        )
 
     assert result["type"] == data_entry_flow.FlowResultType.FORM
     assert result["errors"] == {CONF_BASE: reason}
