@@ -649,13 +649,17 @@ class CoreAsync:
         # LOCAL PATCH (issue #1016): LG removed the spx/searchKey endpoint.
         # The EMP signature is now computed server side by spx/signature,
         # which returns the base64 HMAC as plain text.
-        sign_url = urljoin(login_base_url, "signature") + "?" + urlencode(
-            {
-                "kind": "oauth2",
-                "key_name": "OAUTH_SECRETKEY",
-                "sever_type": "OP",
-                "timestamp": f"{req_url}\n{timestamp}",
-            }
+        sign_url = (
+            urljoin(login_base_url, "signature")
+            + "?"
+            + urlencode(
+                {
+                    "kind": "oauth2",
+                    "key_name": "OAUTH_SECRETKEY",
+                    "sever_type": "OP",
+                    "timestamp": f"{req_url}\n{timestamp}",
+                }
+            )
         )
         async with self._get_session().get(
             url=sign_url, timeout=self._timeout, raise_for_status=False

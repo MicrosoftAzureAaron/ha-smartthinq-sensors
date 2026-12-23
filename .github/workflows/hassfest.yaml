@@ -1,15 +1,13 @@
 name: Validate with Hassfest
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - master
 
   pull_request:
     branches: ["*"]
-
-  schedule:
-    - cron: "0 0 * * *"
 
 jobs:
   validate_hassfest:
