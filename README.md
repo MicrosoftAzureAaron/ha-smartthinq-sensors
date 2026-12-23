@@ -1,9 +1,21 @@
-# LG ThinQ Devices integration for HomeAssistant
+# LG ThinQ Devices integration for HomeAssistant - personal fork
 
-[![](https://img.shields.io/github/release/ollo69/ha-smartthinq-sensors/all.svg?style=for-the-badge)](https://github.com/ollo69/ha-smartthinq-sensors/releases)
-[![hacs_badge](https://img.shields.io/badge/HACS-Default-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
+> [!WARNING]
+> **This is a personal, best-effort community-fixes snapshot, not an actively
+> maintained replacement for the upstream project. Further updates may never
+> happen. Support, issue triage, pull-request reviews, compatibility fixes, and
+> security updates are not guaranteed.** Keep a tested backup and be prepared
+> to revert or move to another integration.
+>
+> The original project and contributors are credited at
+> [ollo69/ha-smartthinq-sensors](https://github.com/ollo69/ha-smartthinq-sensors).
+> Documentation below is inherited from upstream unless marked as fork-specific;
+> historical statements about future development are not commitments by this fork.
+
+[![](https://img.shields.io/github/release/MicrosoftAzureAaron/ha-smartthinq-sensors/all.svg?style=for-the-badge)](https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors/releases)
+[![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg?style=for-the-badge)](https://www.hacs.xyz/docs/faq/custom_repositories/)
 [![](https://img.shields.io/github/license/ollo69/ha-smartthinq-sensors?style=for-the-badge)](LICENSE)
-[![](https://img.shields.io/badge/MAINTAINER-%40ollo69-red?style=for-the-badge)](https://github.com/ollo69)
+[![](https://img.shields.io/badge/UPSTREAM-%40ollo69-blue?style=for-the-badge)](https://github.com/ollo69/ha-smartthinq-sensors)
 [![](https://img.shields.io/badge/COMMUNITY-FORUM-success?style=for-the-badge)](https://community.home-assistant.io)
 
 A HomeAssistant custom integration to monitor and control LG devices using ThinQ API based on [WideQ project][wideq].
