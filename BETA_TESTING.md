@@ -17,9 +17,11 @@ Do not install it without a private backup and a rollback plan.
   connection and timeout tests incorrectly returned `invalid_credentials`.
 - [Passing implementation run](https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors/actions/runs/51452723883):
   the native suite and HA 2026.12.3 platform imports passed.
-- [Formatted-source validation](https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors/actions/runs/51453333067)
-  and [lint](https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors/actions/runs/51453337637)
-  must be checked for their final conclusions before relying on them.
+- Exact release-candidate checks passed:
+  [tests and current-HA imports](https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors/actions/runs/51453868448),
+  [lint](https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors/actions/runs/51453873397),
+  [HACS](https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors/actions/runs/51453878012),
+  and [Hassfest](https://github.com/MicrosoftAzureAaron/ha-smartthinq-sensors/actions/runs/51453881900).
 
 Linux CI uses the repository's pinned test environment:
 
@@ -36,13 +38,46 @@ The Windows native runner could not load its existing incomplete HA
 environment. Source compilation and repository lint checks are separate
 evidence, not a substitute for the Linux native suite.
 
+### Additional local Linux validation
+
+The same baseline and fixed sources were subsequently tested in a disposable
+local Docker container with Python 3.13, the pinned test dependencies, one
+assigned CPU, and a 1.5 GiB memory limit. No HA configuration, account data,
+devices or Docker socket were mounted. The container was removed on exit.
+
+- Unchanged implementation plus new tests, `e1989a1`: **2 failed, 9 passed**.
+  The runner checked that the failures were exactly the connection/timeout
+  regression cases and that there were no test errors.
+- Fixed beta source, `4c00f7fe8eece9e4fdfb6fddfc065f6c37480c54`:
+  **92 passed in 2.94 seconds**.
+- Commands: `python -m pytest -q -o addopts= tests/test_config_flow.py`
+  for the baseline, and `python -m pytest -q -o addopts= tests` for the beta.
+- Initial environment attempts failed before validation because the slim image
+  lacked a compiler and the default temporary mount prevented native-library
+  mappings. Installing build dependencies only in the disposable container
+  and using an executable temporary mount resolved those environment failures;
+  no production dependencies or OS packages were changed.
+
 ## Actual live testing record
 
-Status: **not yet recorded as deployed**. No seven-day observation period
-has elapsed at publication. Record exact deployment and end timestamps in
-UTC, the installed commit/version, HA version, any interruptions or rollbacks,
-and concrete results before submission. A new beta build starts a new
-observation period for the changed code.
+Status: **deployed; observation in progress, not completed**.
+
+- Installed source: `4c00f7fe8eece9e4fdfb6fddfc065f6c37480c54`,
+  version `0.43.3b1`, through the fork's explicit Marketplace prerelease.
+- HA 2026.12.3 was restarted at 2026-12-23 23:08:39 UTC.
+- Conservative observation start: **2026-12-23 23:09:32 UTC**, when all
+  beta integration entries were verified loaded.
+- Existing config-entry, entity/device identities, user settings and stored
+  options matched the private backup. Polling remains 330 seconds.
+- Configuration validation passed. The inspected current-boot HA log contained
+  no ERROR/CRITICAL entries or exception tracebacks at the initial check.
+- Earliest possible full 168-hour endpoint: **2026-12-30 23:09:32 UTC**,
+  provided this build remains installed without an observation interruption.
+- Actual end, elapsed reliability period, subsequent regressions and human
+  review: **PENDING**. A new runtime build restarts its observation window.
+
+These are initial checks, not a seven-day reliability result. Documentation-only
+updates do not change the pinned installed component.
 
 Normal operation can test loading, polling, preserved entities/options, and
 absence of new errors. It cannot prove the connection-failure fix without
