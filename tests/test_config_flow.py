@@ -1,6 +1,6 @@
 """Test the SmartThinQ sensors config flow."""
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from aiohttp import ClientConnectionError
 import pytest
@@ -136,9 +136,12 @@ async def test_form_errors(hass, connect, error, reason):
 )
 async def test_login_errors(hass, error, reason):
     """Keep transport failures distinct from rejected login credentials."""
+    # Fail the login request itself, so the library's error wrapping is exercised.
+    gateway = MagicMock()
+    gateway.core.auth_user_login = AsyncMock(side_effect=error)
     with patch(
-        "custom_components.smartthinq_sensors.ClientAsync.oauth_info_from_user_login",
-        side_effect=error,
+        "custom_components.smartthinq_sensors.wideq.core_async.Gateway.discover",
+        new=AsyncMock(return_value=gateway),
     ):
         result = await hass.config_entries.flow.async_init(
             DOMAIN,
