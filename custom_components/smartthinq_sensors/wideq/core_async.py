@@ -1005,7 +1005,8 @@ class Auth:
                 username,
                 hash_pwd.hexdigest(),
             )
-        except exc.AuthenticationError:
+        except (exc.AuthenticationError, aiohttp.ClientError, TimeoutError):
+            # Network and server failures must not be reported as bad credentials.
             raise
         except Exception as ex:
             raise exc.AuthenticationError("User login failed") from ex
